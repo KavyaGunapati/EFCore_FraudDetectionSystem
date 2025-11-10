@@ -1,8 +1,9 @@
-﻿using ConsoleApp1.Data;
+using ConsoleApp1.Data;
 using ConsoleApp1.Models;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading.Tasks;
 using System.Transactions;
 
@@ -26,8 +27,8 @@ class Program
             Console.WriteLine("7. Filter Transactions");
             Console.WriteLine("8. Group Transactions");
             Console.WriteLine("9. Join account & User Info");
-            //Console.WriteLine("12. Dynamic Account Filter");
-            Console.WriteLine("10. Delete Account");
+            Console.WriteLine("10. Dynamic Account Filter");
+            Console.WriteLine("11. Delete Account");
             Console.WriteLine("0. Exit");
             Console.Write("\nSelect an option: ");
 
@@ -53,12 +54,11 @@ class Program
                     GroupTransactions(context); break;
                 case "9":
                     JoinAccountUserInfo(context); break;
-                // case "10":
-                //     DynamicAccountFilter(context); break;
-                case "10":
-                    await DeleteAccount(context); break;
-                //case "12":
-                //    TopTransactions(context); break;
+                 case "10":
+                    DynamicFilter(context); break;
+                
+                case "11":
+                   TopTransactions(context); break;
                 case "0": return;
                 default:
                     Console.WriteLine("Invalid choice. Press Enter to try again.");
@@ -335,90 +335,87 @@ class Program
         Pause();
     }
 
-    // static void DynamicFilter(AppDbContext context)
-    // {
-    //     while (true)
-    //     {
-    //         Console.WriteLine("\nChoose a filter:");
-    //         Console.WriteLine("1. Ammount > 5000");
-    //         Console.WriteLine("2. Bank Location");
-    //         Console.WriteLine("3. Done");
+    static void DynamicFilter(AppDbContext context)
+    {
+        var param = Expression.Parameter(typeof(Account), "a");
+        Expression? combined = null;
+        while (true)
+        {
+            Console.WriteLine("\nChoose a filter:");
+            Console.WriteLine("1. Ammount > 5000");
+            Console.WriteLine("2. Bank Location");
+            Console.WriteLine("3. Done");
+            Expression? filter = null;
+            var choice = Console.ReadLine();
+            if (choice == "3") break;
 
-    //         var choice = Console.ReadLine();
-    //         if (choice == "3") break;
+            if (choice == "1")
+            {
+                var property = Expression.Property(param, nameof(Account.Balance));
+                var constant = Expression.Constant(5000m);
+                filter = Expression.GreaterThan(property, constant);
+            }
+            if (choice == "2")
+            {
+                Console.WriteLine("Enter Bank Location:");
+                var location = Console.ReadLine();
+                var bankProperty = Expression.Property(param, nameof(Account.Bank));
+                var locationProperty = Expression.Property(bankProperty, nameof(Bank.Location));
+                var constant = Expression.Constant(location);
+                filter = Expression.Equal(locationProperty, constant);
 
-    //         Expression<Func<Account, bool>> filter = choice switch
-    //         {
-
-    //             "1" => BuildFilter("Ammount", "GreaterThan", 5000),
-    //             "2" => BuildFilter("Account", "Equals", location),
-    //             _ => throw new InvalidOperationException("Invalid choice")
-    //         };
-
-    //         Console.WriteLine("Combine with previous filters using AND or OR?");
-    //         var logic = Console.ReadLine()?.ToUpper();
-
-    //         if (combined == null)
-    //         {
-    //             combined = filter.Body;
-    //         }
-    //         else
-    //         {
-    //             combined = logic == "OR"
-    //                 ? Expression.OrElse(combined, filter.Body)
-    //                 : Expression.AndAlso(combined, filter.Body);
-    //         }
-    //     }
-
-    //     if (combined != null)
-    //     {
-    //         var finalLambda = Expression.Lambda<Func<Account, bool>>(combined, param);
-    //         var result = Account.AsQueryable().Where(finalLambda);
-
-    //         Console.WriteLine("\nFiltered :");
-    //         foreach (var item in result)
-    //         {
-
-    //         }
-    //     }
-    //     else
-    //     {
-    //         Console.WriteLine("No filters applied.");
-    //     }
-    // }
-    //static void TopTransactions(AppDbContext context)
-    //{
-    //    var grouped = context.Transactions.Include(t => t.Account).ThenInclude(a => a.User)
-    //            .GroupBy(t => t.Account)
-    //            .Select(g => new
-    //            {
-    //                Account = g.Key,
-    //                TotalAmmount = g.Sum(t => t.TransactionAmount),
-    //                Count = g.Count()
-    //            }).OrderByDescending(t => t.TotalAmmount).Take(10).ToList();
-    //    if (grouped.Count == 0)
-    //    {
-    //        Console.WriteLine("No data found");
-    //        Pause();
-    //        return;
-    //    }
-    //    Console.WriteLine("\nTop 10 Active Users:");
-    //    foreach (var item in grouped)
-    //    {
-    //        foreach (var user in item.Account)
-    //        {
-    //            Console.WriteLine($"UserName:{user.UserName} UserEmail:{user.UserEmail}");
-    //        }
-    //    }
-    //    Pause();
-
-    //}
-
-
-
-
-
-
+            }
+            if (filter != null)
+            {
+                if (combined == null)
+                {
+                    combined = filter;
+                }
+                else
+                {
+                    Console.WriteLine("Combine with previous filters using AND or OR?");
+                    var logic = Console.ReadLine()?.ToUpper();
+                    combined = logic == "OR"
+                        ? Expression.OrElse(combined, filter)
+                        : Expression.AndAlso(combined, filter);
+                }
+            }
+        }
+        if (combined != null)
+        {
+            var lambda = Expression.Lambda<Func<Account, bool>>(combined, param);
+            var results = context.Accounts.Include(a => a.Bank).Where(lambda).ToList();
+            Console.WriteLine("\nFiltered Accounts:");
+            foreach (var account in results)
+            {
+                Console.WriteLine($"AccountNumber: {account.AccountNumber} | Balance: {account.Balance} | Bank Location: {account.Bank.Location}");
+            }
+        }
+    }
+    static void TopTransactions(AppDbContext context)
+    {
+        var grouped = context.Transactions.Include(t => t.Account).ThenInclude(a => a.User)
+                .GroupBy(t => t.Account!.User)
+                .Select(g => new
+                {
+                    Account = g.Key,
+                    TotalAmmount = g.Sum(t => t.TransactionAmount),
+                    Count = g.Count()
+                }).OrderByDescending(t => t.TotalAmmount).Take(10).ToList();
+        if (grouped.Count == 0)
+        {
+            Console.WriteLine("No data found");
+            Pause();
+            return;
+        }
+        Console.WriteLine("\nTop 10 Active Users:");
+        foreach (var item in grouped)
+        {
+                Console.WriteLine($"UserName:{item.Account.UserName} UserEmail:{item.Account.UserEmail}");
+            
+        }
+        Pause();
+    }
 }
 
 
